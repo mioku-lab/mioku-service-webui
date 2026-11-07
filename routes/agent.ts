@@ -31,78 +31,44 @@ function sanitizeAccess(input: any): any {
   };
 }
 
+/**
+ * 保存时只做「不该写进这个文件」的剔除，不补默认值。
+ *
+ * 默认值由 agent 插件在 `registerConfig` 时登记、读取时深合并
+ * （`mergeAgentConfig`）——这里再抄一份，加字段时就会两边漂移。
+ */
 function sanitizeBaseForSave(body: any): any {
   if (!body || typeof body !== "object") return body;
   const next = { ...body };
   delete next.persona;
   delete next.roleBindings;
-  next.access = sanitizeAccess(next.access);
-  next.workspaceDir = String(next.workspaceDir ?? "").trim();
-  next.permissionLevel = PERMISSION_LEVELS.has(next.permissionLevel)
-    ? next.permissionLevel
-    : "workspace-write";
-  next.model = String(next.model ?? "").trim();
+  if (next.access !== undefined) next.access = sanitizeAccess(next.access);
+  if (typeof next.workspaceDir === "string") {
+    next.workspaceDir = next.workspaceDir.trim();
+  }
+  if (typeof next.model === "string") next.model = next.model.trim();
+  if (!PERMISSION_LEVELS.has(next.permissionLevel)) delete next.permissionLevel;
   return next;
 }
 
 function sanitizeSettingsForSave(body: any): any {
   if (!body || typeof body !== "object") return body;
   const next = { ...body };
-  const positive = (value: unknown, fallback: number) => {
-    const num = Math.floor(Number(value));
-    return Number.isFinite(num) && num > 0 ? num : fallback;
-  };
-  const nonNegative = (value: unknown, fallback: number) => {
-    const num = Math.floor(Number(value));
-    return Number.isFinite(num) && num >= 0 ? num : fallback;
-  };
+  // 这两个属于 chat 插件的 base 配置，老版本 UI 可能还会带上来
   delete next.temperature;
   delete next.enableMediaRecognition;
-  next.maxIterations = positive(next.maxIterations, 500);
-  next.maxContextTokens = positive(next.maxContextTokens, 524288);
-  next.stream = next.stream !== false;
-  next.enableMarkdownScreenshot = next.enableMarkdownScreenshot !== false;
-  next.compaction = {
-    enabled: next.compaction?.enabled !== false,
-    keepRecentMessages: positive(next.compaction?.keepRecentMessages, 20),
-  };
-  next.webSearch = {
-    enabled: next.webSearch?.enabled !== false,
-    baseUrl: String(next.webSearch?.baseUrl ?? "").trim(),
-    timeoutMs: positive(next.webSearch?.timeoutMs, 8000),
-    defaultLimit: positive(next.webSearch?.defaultLimit, 5),
-    maxLimit: positive(next.webSearch?.maxLimit, 8),
-    maxSearchCount: positive(next.webSearch?.maxSearchCount, 50),
-  };
-  next.webFetch = {
-    enabled: next.webFetch?.enabled !== false,
-    timeoutMs: positive(next.webFetch?.timeoutMs, 15000),
-    maxChars: positive(next.webFetch?.maxChars, 12000),
-  };
-  next.bash = {
-    enabled: next.bash?.enabled !== false,
-    timeoutMs: positive(next.bash?.timeoutMs, 120000),
-    approvalTimeoutMs: positive(next.bash?.approvalTimeoutMs, 300000),
-  };
-  next.skills = {
-    enabled: next.skills?.enabled !== false,
-    extraRoots: Array.isArray(next.skills?.extraRoots)
-      ? next.skills.extraRoots
-          .map((item: unknown) => String(item ?? "").trim())
-          .filter(Boolean)
-      : [],
-    maxInPrompt: positive(next.skills?.maxInPrompt, 50),
-    descriptionMaxLength: positive(next.skills?.descriptionMaxLength, 500),
-    activationTtlMs: positive(next.skills?.activationTtlMs, 3_600_000),
-    rescanIntervalMs: nonNegative(next.skills?.rescanIntervalMs, 2000),
-    maxResourceFiles: positive(next.skills?.maxResourceFiles, 200),
-  };
-  next.dataCollection = { enabled: next.dataCollection?.enabled !== false };
-  next.mcp = {
-    enabled: next.mcp?.enabled !== false,
-    maxTools: nonNegative(next.mcp?.maxTools, 48),
-  };
-  next.debug = Boolean(next.debug);
+  if (
+    next.skills &&
+    typeof next.skills === "object" &&
+    Array.isArray(next.skills.extraRoots)
+  ) {
+    next.skills = {
+      ...next.skills,
+      extraRoots: next.skills.extraRoots
+        .map((item: unknown) => String(item ?? "").trim())
+        .filter(Boolean),
+    };
+  }
   return next;
 }
 
@@ -125,6 +91,20 @@ export function createAgentRoutes() {
       permissionLevel: body?.permissionLevel,
     });
     return c.json({ ok: true, data: updateAgentConfig("base.json", body) });
+  });
+
+  // 记忆配置由 agent 插件自己归一化，这里只做读写
+  app.get("/memory", (c) =>
+    c.json({ ok: true, data: getAgentConfig("memory.json") }),
+  );
+
+  app.put("/memory", async (c) => {
+    const body = await c.req.json();
+    logger.info(`[webui-action] agent.memory.update`, {
+      enabled: body?.enabled,
+      retentionMonths: body?.retentionMonths,
+    });
+    return c.json({ ok: true, data: updateAgentConfig("memory.json", body) });
   });
 
   app.get("/settings", (c) =>

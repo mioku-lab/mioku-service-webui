@@ -4,7 +4,13 @@ import * as path from "node:path";
 import process from "node:process";
 import AdmZip from "adm-zip";
 import systemInfo from "systeminformation";
-import { buildAdapterReport, connectedBots, logger } from "mioku";
+import {
+  buildAdapterReport,
+  connectedBots,
+  getConfigDefaults,
+  logger,
+  withConfigDefaults,
+} from "mioku";
 import type { AdapterInstanceStatus, Bot } from "mioku";
 import type {
   InstallRequest,
@@ -2389,9 +2395,21 @@ export async function getSaying(): Promise<{ text: string }> {
   return fetchYiyan();
 }
 
+/**
+ * 读插件配置：磁盘值覆盖默认值。
+ *
+ * 默认值只由插件在 `registerConfig` 时登记一次（见 mioku 的 config-defaults），
+ * WebUI 这边不再手抄字段——以前每加一个配置项，要在这里和插件各改一遍。
+ */
+function readPluginConfig(dir: string, owner: string, fileName: string): any {
+  const stored = readJsonFile(path.join(dir, fileName), {});
+  const name = fileName.replace(/\.json$/, "");
+  const defaults = getConfigDefaults("plugin", owner, name);
+  return withConfigDefaults(stored, defaults);
+}
+
 export function getChatConfig(fileName: string): any {
-  const filePath = path.join(CHAT_CONFIG_DIR, fileName);
-  return readJsonFile(filePath, {});
+  return readPluginConfig(CHAT_CONFIG_DIR, "chat", fileName);
 }
 
 export function updateChatConfig(fileName: string, data: any): any {
@@ -2401,8 +2419,7 @@ export function updateChatConfig(fileName: string, data: any): any {
 }
 
 export function getAgentConfig(fileName: string): any {
-  const filePath = path.join(AGENT_CONFIG_DIR, fileName);
-  return readJsonFile(filePath, {});
+  return readPluginConfig(AGENT_CONFIG_DIR, "agent", fileName);
 }
 
 export function updateAgentConfig(fileName: string, data: any): any {

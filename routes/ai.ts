@@ -5,12 +5,6 @@ import { listStickerCatalog } from "../database";
 import aiService from "mioku-service-ai";
 import type { AIModelRole, AIProtocol, AIUsageRange } from "mioku";
 
-const DEFAULT_MEMORY_GROUP_HISTORY_LIMIT = 300;
-const DEFAULT_MEMORY_USER_HISTORY_LIMIT = 100;
-const DEFAULT_TOPIC_WINDOW_HOURS = 5;
-const DEFAULT_TOPIC_HISTORY_WINDOW_COUNT = 3;
-const DEFAULT_EXPRESSION_LEARN_AFTER_MESSAGES = 100;
-const DEFAULT_EXPRESSION_SAMPLE_SIZE = 8;
 const usageRanges = new Set<AIUsageRange>(["today", "7d", "30d"]);
 const protocols = new Set<AIProtocol>([
   "openai-chat",
@@ -24,111 +18,50 @@ function getAIApi() {
   return aiService?.api as any;
 }
 
-function normalizePersonalizationConfig(input: any): any {
-  const data =
-    input && typeof input === "object" && !Array.isArray(input)
-      ? { ...input }
-      : {};
+function stripDeadPersonalizationKeys(input: any): any {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const data: Record<string, any> = { ...input };
 
-  const rawMemory =
-    data.memory && typeof data.memory === "object" && !Array.isArray(data.memory)
-      ? { ...data.memory }
-      : {};
+  delete data.memory;
+  delete data.planner;
 
-  delete rawMemory.maxIterations;
-  delete rawMemory.timeoutMs;
+  if (
+    data.topic &&
+    typeof data.topic === "object" &&
+    !Array.isArray(data.topic)
+  ) {
+    const topic = { ...data.topic };
+    delete topic.timeThresholdMs;
+    delete topic.messageThreshold;
+    delete topic.maxTopicsPerSession;
+    data.topic = topic;
+  }
 
-  const groupHistoryLimit = Number(rawMemory.groupHistoryLimit);
-  const userHistoryLimit = Number(rawMemory.userHistoryLimit);
-
-  rawMemory.groupHistoryLimit =
-    Number.isFinite(groupHistoryLimit) && groupHistoryLimit > 0
-      ? Math.floor(groupHistoryLimit)
-      : DEFAULT_MEMORY_GROUP_HISTORY_LIMIT;
-  rawMemory.userHistoryLimit =
-    Number.isFinite(userHistoryLimit) && userHistoryLimit > 0
-      ? Math.floor(userHistoryLimit)
-      : DEFAULT_MEMORY_USER_HISTORY_LIMIT;
-  rawMemory.enabled =
-    typeof rawMemory.enabled === "boolean" ? rawMemory.enabled : true;
-
-  data.memory = rawMemory;
-
-  const rawTopic =
-    data.topic && typeof data.topic === "object" && !Array.isArray(data.topic)
-      ? { ...data.topic }
-      : {};
-
-  const windowHours = Number(rawTopic.windowHours);
-  const legacyTimeThresholdMs = Number(rawTopic.timeThresholdMs);
-  const historyWindowCount = Number(rawTopic.historyWindowCount);
-
-  rawTopic.enabled =
-    typeof rawTopic.enabled === "boolean" ? rawTopic.enabled : true;
-  rawTopic.windowHours =
-    Number.isFinite(windowHours) && windowHours > 0
-      ? Math.floor(windowHours)
-      : Number.isFinite(legacyTimeThresholdMs) && legacyTimeThresholdMs > 0
-        ? Math.max(1, Math.floor(legacyTimeThresholdMs / 3600_000))
-        : DEFAULT_TOPIC_WINDOW_HOURS;
-  rawTopic.historyWindowCount =
-    Number.isFinite(historyWindowCount) && historyWindowCount > 0
-      ? Math.floor(historyWindowCount)
-      : DEFAULT_TOPIC_HISTORY_WINDOW_COUNT;
-
-  delete rawTopic.messageThreshold;
-  delete rawTopic.timeThresholdMs;
-  delete rawTopic.maxTopicsPerSession;
-
-  data.topic = rawTopic;
-
-  const rawExpression =
+  if (
     data.expression &&
     typeof data.expression === "object" &&
     !Array.isArray(data.expression)
-      ? { ...data.expression }
-      : {};
+  ) {
+    const expression = { ...data.expression };
+    delete expression.maxExpressions;
+    data.expression = expression;
+  }
 
-  const learnAfterMessages = Number(rawExpression.learnAfterMessages);
-  const legacyMaxExpressions = Number(rawExpression.maxExpressions);
-  const sampleSize = Number(rawExpression.sampleSize);
-
-  rawExpression.enabled =
-    typeof rawExpression.enabled === "boolean" ? rawExpression.enabled : true;
-  rawExpression.learnAfterMessages =
-    Number.isFinite(learnAfterMessages) && learnAfterMessages > 0
-      ? Math.floor(learnAfterMessages)
-      : Number.isFinite(legacyMaxExpressions) && legacyMaxExpressions > 0
-        ? Math.floor(legacyMaxExpressions)
-        : DEFAULT_EXPRESSION_LEARN_AFTER_MESSAGES;
-  rawExpression.sampleSize =
-    Number.isFinite(sampleSize) && sampleSize > 0
-      ? Math.floor(sampleSize)
-      : DEFAULT_EXPRESSION_SAMPLE_SIZE;
-  delete rawExpression.maxExpressions;
-
-  data.expression = rawExpression;
-
-  const rawEmoji =
-    data.emoji && typeof data.emoji === "object" && !Array.isArray(data.emoji)
-      ? { ...data.emoji }
-      : {};
-  rawEmoji.enabled =
-    typeof rawEmoji.enabled === "boolean" ? rawEmoji.enabled : true;
-  rawEmoji.characters = Array.isArray(rawEmoji.characters)
-    ? rawEmoji.characters
-        .map(String)
-        .map((value: string) => value.trim())
-        .filter(Boolean)
-    : [];
-  rawEmoji.stickers = Array.isArray(rawEmoji.stickers)
-    ? rawEmoji.stickers
-        .map(String)
-        .map((value: string) => value.trim())
-        .filter(Boolean)
-    : [];
-  delete rawEmoji.useAISelection;
-  data.emoji = rawEmoji;
+  if (
+    data.emoji &&
+    typeof data.emoji === "object" &&
+    !Array.isArray(data.emoji)
+  ) {
+    const emoji = { ...data.emoji };
+    delete emoji.useAISelection;
+    for (const key of ["characters", "stickers"] as const) {
+      if (!Array.isArray(emoji[key])) continue;
+      emoji[key] = emoji[key]
+        .map((item: unknown) => String(item ?? "").trim())
+        .filter(Boolean);
+    }
+    data.emoji = emoji;
+  }
 
   return data;
 }
@@ -181,18 +114,31 @@ export function createAIRoutes() {
   });
 
   app.get("/personalization", (c) => {
-    const data = normalizePersonalizationConfig(
+    const data = stripDeadPersonalizationKeys(
       getChatConfig("personalization.json"),
     );
     return c.json({ ok: true, data });
   });
   app.put("/personalization", async (c) => {
-    const body = normalizePersonalizationConfig(await c.req.json());
+    const body = stripDeadPersonalizationKeys(await c.req.json());
     logger.info(`[webui-action] ai.personalization.update`);
     return c.json({
       ok: true,
       data: updateChatConfig("personalization.json", body),
     });
+  });
+
+  // 记忆配置由 chat 插件自己归一化（缺字段/坏值在读取时兜底），这里只做读写
+  app.get("/memory", (c) =>
+    c.json({ ok: true, data: getChatConfig("memory.json") }),
+  );
+  app.put("/memory", async (c) => {
+    const body = await c.req.json();
+    logger.info(`[webui-action] ai.memory.update`, {
+      enabled: body?.enabled,
+      retentionMonths: body?.retentionMonths,
+    });
+    return c.json({ ok: true, data: updateChatConfig("memory.json", body) });
   });
 
   app.get("/settings", (c) =>
@@ -405,7 +351,9 @@ export function createAIRoutes() {
           .filter((id: string) => id.includes("/") && id.length > 1),
       ),
     );
-    logger.info(`[webui-action] ai.fallback.update`, { count: fallback.length });
+    logger.info(`[webui-action] ai.fallback.update`, {
+      count: fallback.length,
+    });
     api.setMainFallbackChain(fallback);
     const live = api.getMainFallbackChain?.() ?? fallback;
     return c.json({ ok: true, data: { fallback: live, liveFallback: live } });
@@ -496,9 +444,7 @@ export function createAIRoutes() {
     });
   });
 
-  app.get("/stickers", (c) =>
-    c.json({ ok: true, data: listStickerCatalog() }),
-  );
+  app.get("/stickers", (c) => c.json({ ok: true, data: listStickerCatalog() }));
 
   app.get("/usage", (c) => {
     const api = getAIApi();
@@ -512,8 +458,7 @@ export function createAIRoutes() {
         ? (rawRange as AIUsageRange)
         : "today";
     const rawBotId = c.req.query("botId");
-    const botId =
-      rawBotId && rawBotId !== "all" ? Number(rawBotId) : undefined;
+    const botId = rawBotId && rawBotId !== "all" ? Number(rawBotId) : undefined;
 
     if (botId !== undefined && !Number.isFinite(botId)) {
       return c.json({ ok: false, error: "INVALID_BOT_ID" }, 400);

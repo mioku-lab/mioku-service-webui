@@ -1,3 +1,4 @@
+import { getConfigDefaults, withConfigDefaults } from "mioku";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Database } from "bun:sqlite";
@@ -359,7 +360,12 @@ export function getPluginConfigs(pluginName: string): Record<string, any> {
 
   for (const file of files) {
     const filePath = path.join(pluginDir, file);
-    result[path.basename(file, ".json")] = readJsonFile(filePath, {});
+    const configName = path.basename(file, ".json");
+    // 磁盘值覆盖插件登记的默认值，缺字段时页面也能拿到完整配置
+    result[configName] = withConfigDefaults(
+      readJsonFile(filePath, {}),
+      getConfigDefaults("plugin", pluginName, configName),
+    );
   }
 
   return result;
