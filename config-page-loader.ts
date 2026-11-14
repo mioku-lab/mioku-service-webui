@@ -51,7 +51,7 @@ export function loadAdapterConfigPage(adapterName: string): ConfigPageManifest |
 }
 
 /** 从机器人根目录按 node_modules 依赖解析包真实目录（pnpm / 提升安装等布局） */
-function resolvePackageDir(root: string, packageName: string): string | null {
+export function resolvePackageDir(root: string, packageName: string): string | null {
   const require = createRequire(path.join(root, "package.json"));
   try {
     return path.dirname(require.resolve(`${packageName}/package.json`));

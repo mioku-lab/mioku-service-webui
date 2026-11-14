@@ -2,6 +2,11 @@ import { Hono } from "hono";
 import { logger } from "mioku";
 import { getChatConfig, updateChatConfig } from "../system";
 import { listStickerCatalog } from "../database";
+import {
+  readThemeCatalog,
+  updateThemeSelection,
+  writeCustomThemes,
+} from "../theme-packs";
 import aiService from "mioku-service-ai";
 import type { AIModelRole, AIProtocol, AIUsageRange } from "mioku";
 
@@ -111,6 +116,23 @@ export function createAIRoutes() {
     const body = sanitizeBaseForSave(await c.req.json());
     logger.info(`[webui-action] ai.base.update`);
     return c.json({ ok: true, data: updateChatConfig("base.json", body) });
+  });
+
+  app.get("/themes", (c) => {
+    return c.json({ ok: true, data: readThemeCatalog() });
+  });
+
+  app.put("/themes", async (c) => {
+    logger.info(`[webui-action] ai.themes.update`);
+    return c.json({ ok: true, data: writeCustomThemes(await c.req.json()) });
+  });
+
+  app.put("/themes/selection", async (c) => {
+    logger.info(`[webui-action] ai.themes.select`);
+    return c.json({
+      ok: true,
+      data: updateThemeSelection(await c.req.json()),
+    });
   });
 
   app.get("/personalization", (c) => {
