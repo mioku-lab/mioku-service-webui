@@ -68,6 +68,9 @@ function stripDeadPersonalizationKeys(input: any): any {
     data.emoji = emoji;
   }
 
+  data.typo = sanitizeTypoForSave(data.typo);
+  data.selfCorrection = sanitizeSelfCorrectionForSave(data.selfCorrection);
+
   return data;
 }
 
@@ -82,6 +85,47 @@ function sanitizeBaseForSave(body: any): any {
   delete next.isMultimodal;
   delete next.mainSupportsVision;
   return next;
+}
+
+function clampProbability(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(1, Math.max(0, num));
+}
+
+function clampInt(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const num = Math.floor(Number(value));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+function sanitizeTypoForSave(input: any): any {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return undefined;
+  }
+  return {
+    enabled: Boolean(input.enabled),
+    probability: clampProbability(input.probability),
+    maxPerTurn: clampInt(input.maxPerTurn, 0, 3, 1),
+    minChars: clampInt(input.minChars, 1, 80, 6),
+  };
+}
+
+function sanitizeSelfCorrectionForSave(input: any): any {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return undefined;
+  }
+  return {
+    enabled: Boolean(input.enabled),
+    probability: clampProbability(
+      input.probability ?? input.typoCorrectionProbability,
+    ),
+  };
 }
 
 export function createAIRoutes() {
