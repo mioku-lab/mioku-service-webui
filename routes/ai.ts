@@ -141,7 +141,16 @@ export function createAIRoutes() {
       const idx = full.indexOf("/");
       return idx > 0 ? full.slice(idx + 1) : full;
     };
+    const main = models.find((item: any) => item.id === rolesData.main);
     const vision = models.find((item: any) => item.id === rolesData.vision);
+    const working =
+      models.find((item: any) => item.id === rolesData.working) || main;
+    const fallbackVision = vision || working;
+    const isMultimodal = rolesData.vision
+      ? vision
+        ? Boolean(vision.capabilities?.includes?.("vision"))
+        : true
+      : Boolean(fallbackVision?.capabilities?.includes?.("vision"));
     return c.json({
       ok: true,
       data: {
@@ -149,8 +158,13 @@ export function createAIRoutes() {
         model: pickModelId(rolesData.main) || data.model || "",
         workingModel: pickModelId(rolesData.working) || data.workingModel || "",
         multimodalWorkingModel:
-          pickModelId(rolesData.vision) || data.multimodalWorkingModel || "",
-        isMultimodal: vision?.capabilities?.includes?.("vision") ?? true,
+          pickModelId(rolesData.vision) ||
+          pickModelId(rolesData.working) ||
+          pickModelId(rolesData.main) ||
+          data.multimodalWorkingModel ||
+          "",
+        isMultimodal,
+        mainSupportsVision: Boolean(main?.capabilities?.includes?.("vision")),
         providersManaged: true,
       },
     });
