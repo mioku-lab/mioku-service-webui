@@ -20,6 +20,10 @@ export const SETTINGS_PATH = path.join(
   "settings.json",
 );
 export const AUTH_PATH = path.join(getServiceConfigDir("webui"), "auth.json");
+export const PACK_SOURCES_PATH = path.join(
+  getServiceConfigDir("webui"),
+  "pack-sources.json",
+);
 
 /** 机器人根目录：进程 cwd 可能与 start({ cwd }) 不一致，以框架记录为准 */
 export function projectRoot(): string {

@@ -38,6 +38,7 @@ import {
   createStrangerRoutes,
   createAccessControlRoutes,
   createMcpRoutes,
+  createPackRoutes,
 } from "./routes";
 import { freePort } from "./port-utils";
 
@@ -134,6 +135,7 @@ class WebUIRuntime {
     this.app.route("/api/stranger", createStrangerRoutes());
     this.app.route("/api/access-control", createAccessControlRoutes());
     this.app.route("/api/mcp", createMcpRoutes());
+    this.app.route("/api/packs", createPackRoutes());
 
     this.app.get(
       "/api/ws/logs",

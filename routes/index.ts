@@ -10,3 +10,4 @@ export { createDataManagementRoutes } from "./data-management";
 export { createStrangerRoutes } from "./stranger";
 export { createAccessControlRoutes } from "./access-control";
 export { createMcpRoutes } from "./mcp";
+export { createPackRoutes } from "./packs";
