@@ -152,12 +152,55 @@ export function updateThemeSelection(body: unknown): ThemeSelection {
   if ("emotionTheme" in source) {
     next.emotionTheme = resolveSelection(source.emotionTheme, catalog.emotion);
   }
-  updateChatConfig("personalization.json", next);
+  updateChatConfig("personalization.json", applySelectedThemes(next, catalog));
 
   return {
     replyStyleTheme: normalizeId(next.replyStyleTheme),
     emotionTheme: normalizeId(next.emotionTheme),
   };
+}
+
+export function syncSelectedThemes(): void {
+  const catalog = readThemeCatalog();
+  const current = getChatConfig("personalization.json") || {};
+  const next = applySelectedThemes(current, catalog);
+  if (JSON.stringify(next) === JSON.stringify(current)) return;
+  updateChatConfig("personalization.json", next);
+}
+
+function applySelectedThemes(
+  personalization: Record<string, unknown>,
+  catalog: ThemeCatalog,
+): Record<string, unknown> {
+  const next = { ...personalization };
+  const reply = catalog.reply.find(
+    (theme) => theme.id === normalizeId(next.replyStyleTheme),
+  );
+  if (reply) {
+    next.persona = reply.persona;
+    next.replyStyle = {
+      baseStyle: reply.baseStyle,
+      multipleStyles: [...reply.multipleStyles],
+      multipleProbability: reply.multipleProbability,
+    };
+  }
+
+  const emotion = catalog.emotion.find(
+    (theme) => theme.id === normalizeId(next.emotionTheme),
+  );
+  if (emotion) {
+    next.emotion = {
+      defaultEmotion: emotion.defaultEmotion,
+      updateIntervalMs: emotion.updateIntervalMs,
+      emotions: Object.fromEntries(
+        Object.entries(emotion.emotions).map(([name, entry]) => [
+          name,
+          { examples: [...entry.examples] },
+        ]),
+      ),
+    };
+  }
+  return next;
 }
 
 function resolveSelection(

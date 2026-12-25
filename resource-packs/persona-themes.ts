@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   readThemeCatalog,
+  syncSelectedThemes,
   updateThemeSelection,
   writeCustomThemes,
 } from "../theme-packs";
@@ -225,12 +226,18 @@ export async function syncPersonaThemePacks(options: {
     : options.selectLatest
       ? latestTheme?.id
       : undefined;
-  if (!targetId) return;
-  const selectedReply = nextReply.find((theme) => theme.id === targetId);
-  if (!selectedReply) return;
-  const selectedEmotion = nextEmotion.find((theme) => theme.id === targetId);
-  updateThemeSelection({
-    replyStyleTheme: targetId,
-    ...(selectedEmotion ? { emotionTheme: targetId } : {}),
-  });
+  if (targetId) {
+    const selectedReply = nextReply.find((theme) => theme.id === targetId);
+    if (selectedReply) {
+      const selectedEmotion = nextEmotion.find(
+        (theme) => theme.id === targetId,
+      );
+      updateThemeSelection({
+        replyStyleTheme: targetId,
+        ...(selectedEmotion ? { emotionTheme: targetId } : {}),
+      });
+    }
+  }
+  // 启动或更新资源包后，补一次内联同步，修复历史遗留的旧人设。
+  syncSelectedThemes();
 }
