@@ -191,6 +191,14 @@ export function readPackArchive(
     throw new PackError("pack.json content 结构不正确");
   }
 
+  const avatarRel = resolveArchivePath(
+    readString(manifest.avatar),
+    names,
+    "pack.json avatar",
+  );
+  if (!IMAGE_EXTENSIONS.has(path.extname(avatarRel).toLowerCase())) {
+    throw new PackError("pack.json avatar 不是图片");
+  }
   if (pack.kind === "persona") {
     resolveArchivePath(
       readString(manifest.content.persona),

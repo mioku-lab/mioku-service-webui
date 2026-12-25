@@ -29,7 +29,7 @@ export interface ResourcePack {
   url: string;
   sha256: string;
   size: number;
-  cover?: string;
+  avatar?: string;
   compatibility?: { minChatVersion?: string };
 }
 

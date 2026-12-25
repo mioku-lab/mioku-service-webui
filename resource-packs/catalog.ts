@@ -96,7 +96,7 @@ function normalizePack(
   const sha256 = readString(raw.sha256);
   if (!url || !SHA256_RE.test(sha256)) return null;
 
-  const cover = readHttpUrl(raw.cover);
+  const avatar = readHttpUrl(raw.avatar);
   const compatibility = isRecord(raw.compatibility)
     ? {
         minChatVersion: readString(raw.compatibility.minChatVersion) || undefined,
@@ -119,7 +119,7 @@ function normalizePack(
       typeof raw.size === "number" && Number.isFinite(raw.size) && raw.size > 0
         ? raw.size
         : 0,
-    ...(cover ? { cover: buildCandidateUrls(source, cover)[0] } : {}),
+    ...(avatar ? { avatar: buildCandidateUrls(source, avatar)[0] } : {}),
     ...(compatibility?.minChatVersion ? { compatibility } : {}),
   };
 }
