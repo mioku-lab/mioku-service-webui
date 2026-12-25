@@ -24,6 +24,10 @@ export const PACK_SOURCES_PATH = path.join(
   getServiceConfigDir("webui"),
   "pack-sources.json",
 );
+export const PACK_EFFECTS_MARKER_PATH = path.join(
+  getServiceConfigDir("webui"),
+  ".pack-effects-synced",
+);
 
 /** 机器人根目录：进程 cwd 可能与 start({ cwd }) 不一致，以框架记录为准 */
 export function projectRoot(): string {

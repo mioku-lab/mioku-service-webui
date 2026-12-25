@@ -7,6 +7,7 @@ import {
   getPluginConfigs,
   getStats,
   importDataFromJson,
+  listMemeFolders,
   listMemeTree,
   listTables,
   queryMessages,
@@ -202,6 +203,34 @@ export function createMemeRoutes() {
   app.get("/tree", (c) =>
     c.json({ ok: true, data: listMemeTree() }),
   );
+
+  app.get("/folders", (c) =>
+    c.json({ ok: true, data: listMemeFolders() }),
+  );
+
+  app.post("/folders", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const name = String(body?.name ?? "").trim();
+    if (
+      !isSafeSegment(name) ||
+      name.startsWith(".") ||
+      name.length > 80
+    ) {
+      return c.json({ ok: false, error: "INVALID_NAME" }, 400);
+    }
+    const dir = path.join(memeRoot, name);
+    if (!isInsideMeme(dir)) {
+      return c.json({ ok: false, error: "INVALID_PATH" }, 400);
+    }
+    if (fs.existsSync(dir)) {
+      if (!fs.statSync(dir).isDirectory()) {
+        return c.json({ ok: false, error: "NAME_TAKEN" }, 409);
+      }
+      return c.json({ ok: true, data: { name } });
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    return c.json({ ok: true, data: { name } }, 201);
+  });
 
   app.post("/upload", async (c) => {
     const form = await c.req.formData();

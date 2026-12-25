@@ -276,6 +276,16 @@ export function importDataFromJson(filePath: string): { importedTables: string[]
   }
 }
 
+export function listMemeFolders(): string[] {
+  const root = path.join(CHAT_DATA_DIR, "meme");
+  if (!fs.existsSync(root)) return [];
+  return fs
+    .readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+}
+
 export function listMemeTree(): Record<string, Record<string, string[]>> {
   const root = path.join(CHAT_DATA_DIR, "meme");
   const tree: Record<string, Record<string, string[]>> = {};

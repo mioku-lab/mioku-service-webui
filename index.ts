@@ -20,8 +20,15 @@ import {
   getSystemOverview,
   getSaying,
 } from "./system";
-import { CHAT_CONFIG_DIR, CHAT_DATA_DIR, LOGS_DIR, WEBUI_DIST } from "./utils";
+import {
+  CHAT_CONFIG_DIR,
+  CHAT_DATA_DIR,
+  LOGS_DIR,
+  PACK_EFFECTS_MARKER_PATH,
+  WEBUI_DIST,
+} from "./utils";
 import { initBuiltinDatasources } from "./datasources";
+import { syncInstalledPackEffects } from "./resource-packs/effects";
 import {
   createConfigRoutes,
   createWebUISettingsRoutes,
@@ -261,6 +268,23 @@ const webUIService: MiokuService = {
     initBuiltinDatasources();
     ensureAuthConfig();
     await ensureWebUIDist();
+    const migratePacks = !fs.existsSync(PACK_EFFECTS_MARKER_PATH);
+    try {
+      await syncInstalledPackEffects({ migrate: migratePacks });
+      if (migratePacks) {
+        fs.mkdirSync(path.dirname(PACK_EFFECTS_MARKER_PATH), {
+          recursive: true,
+        });
+        fs.writeFileSync(
+          PACK_EFFECTS_MARKER_PATH,
+          `${new Date().toISOString()}\n`,
+        );
+      }
+    } catch (error) {
+      logger.warn(
+        `同步已安装资源包失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     await runtime.initRoutes();
     // 启动密钥定时巡检：即便长时间没有前端访问 / 登录请求，
     // 也会在密钥接近过期时主动刷新并通知主人。
