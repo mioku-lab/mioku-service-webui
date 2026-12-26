@@ -18,6 +18,6 @@ export function syncInstalledPackEffects(options: {
 } = {}): Promise<void> {
   return withPackEffects(async () => {
     await syncPersonaThemePacks({ selectLatest: options.migrate === true });
-    await syncStickerPacks({ updateSelection: options.migrate === true });
+    await syncStickerPacks({ updateSelection: true });
   });
 }

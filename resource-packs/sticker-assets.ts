@@ -247,6 +247,13 @@ function normalizeLegacyStickerId(value: string): string {
     .replace(/^(?:data\/chat\/)?meme\//i, "");
 }
 
+function selectionKeyFromLegacyStickerId(value: string): string {
+  const id = normalizeLegacyStickerId(value);
+  const folder = id.split("/").slice(0, -1).join("/");
+  const packFolder = folder.split("/").pop() ?? "";
+  return packFolder.startsWith("pack-") ? packFolder : folder;
+}
+
 function legacySelectionKeys(
   characters: string[],
   stickers: string[],
@@ -255,18 +262,25 @@ function legacySelectionKeys(
   const characterSet = new Set(
     characters.map((character) => character.toLowerCase()),
   );
-  const stickerSet = new Set(stickers.map(normalizeLegacyStickerId));
-  const selected = entries.filter((entry) => {
-    if (
-      characters.length > 0 &&
-      !characterSet.has(entry.character.toLowerCase())
-    ) {
-      return false;
+  if (stickers.length > 0) {
+    const keys = new Set<string>();
+    for (const raw of stickers) {
+      const id = normalizeLegacyStickerId(raw);
+      if (characters.length > 0) {
+        const character = id.split("/")[0] ?? "";
+        if (!characterSet.has(character.toLowerCase())) continue;
+      }
+      const key = selectionKeyFromLegacyStickerId(id);
+      if (key) keys.add(key);
     }
-    if (stickers.length > 0 && !stickerSet.has(entry.id)) return false;
-    return true;
-  });
-  return selectionKeys(selected);
+    return Array.from(keys).sort();
+  }
+  if (characters.length === 0) return [];
+  return selectionKeys(
+    entries.filter((entry) =>
+      characterSet.has(entry.character.toLowerCase()),
+    ),
+  );
 }
 
 function hasPackFolder(packFolder: string): boolean {
