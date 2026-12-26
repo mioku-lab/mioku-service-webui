@@ -365,8 +365,8 @@ async function writeStickerFiles(
     await fsPromises.mkdir(targetDir, { recursive: true });
 
     const base = sanitizeSegment(
-      sticker.label || sticker.id || path.basename(sticker.file, ext),
-      sticker.id || "sticker",
+      sticker.id || path.basename(sticker.file, ext) || "sticker",
+      "sticker",
     );
     let fileName = `${base}${ext}`;
     let suffix = 2;
@@ -376,11 +376,15 @@ async function writeStickerFiles(
     }
     const targetPath = path.join(targetDir, fileName);
     await fsPromises.copyFile(sourceFile, targetPath);
-    if (sticker.metadata) {
+    const sidecar = sticker.metadata ? metadataToJson(sticker.metadata) : {};
+    if (sticker.label && !sidecar.description && !sidecar.label) {
+      sidecar.label = sticker.label;
+    }
+    if (Object.keys(sidecar).length > 0) {
       const metadataName = `${path.basename(fileName, ext)}.json`;
       await fsPromises.writeFile(
         path.join(targetDir, metadataName),
-        JSON.stringify(metadataToJson(sticker.metadata), null, 2),
+        JSON.stringify(sidecar, null, 2),
       );
     }
   }
