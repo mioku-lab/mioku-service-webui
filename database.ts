@@ -13,6 +13,8 @@ export interface StickerCatalogItem {
   character: string;
   label: string;
   url: string;
+  folder: string;
+  selectionKey: string;
 }
 
 function openDb(): any {
@@ -320,6 +322,23 @@ export function listMemeTree(): Record<string, Record<string, string[]>> {
   return tree;
 }
 
+function stickerLabelFromSidecar(imagePath: string, fallback: string): string {
+  const metadataPath = imagePath.replace(/\.[^./\\]+$/, ".json");
+  try {
+    const raw = JSON.parse(fs.readFileSync(metadataPath, "utf8"));
+    for (const key of ["description", "label"]) {
+      const value =
+        raw && typeof raw === "object"
+          ? (raw as Record<string, unknown>)[key]
+          : undefined;
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  } catch {
+    // 没有元数据时使用文件名
+  }
+  return fallback;
+}
+
 export function listStickerCatalog(): StickerCatalogItem[] {
   const root = path.join(CHAT_DATA_DIR, "meme");
   if (!fs.existsSync(root)) return [];
@@ -335,15 +354,20 @@ export function listStickerCatalog(): StickerCatalogItem[] {
       if (!entry.isFile() || !STICKER_FILE_PATTERN.test(entry.name)) continue;
 
       const id = path.relative(root, entryPath).split(path.sep).join("/");
-      const label = path
+      const folderPath = path.posix.dirname(id);
+      const folder = folderPath === "." ? "" : folderPath;
+      const packFolder = folder.split("/").pop() ?? "";
+      const selectionKey = packFolder.startsWith("pack-") ? packFolder : folder;
+      const fallbackLabel = path
         .basename(entry.name, path.extname(entry.name))
         .replace(/[_-]+/g, " ")
         .trim();
+      const label = stickerLabelFromSidecar(entryPath, fallbackLabel);
       const url = `/meme/${id
         .split("/")
         .map((segment) => encodeURIComponent(segment))
         .join("/")}`;
-      items.push({ id, character, label, url });
+      items.push({ id, character, label, url, folder, selectionKey });
     }
   };
 

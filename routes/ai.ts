@@ -59,7 +59,7 @@ function stripDeadPersonalizationKeys(input: any): any {
   ) {
     const emoji = { ...data.emoji };
     delete emoji.useAISelection;
-    for (const key of ["characters", "stickers"] as const) {
+    for (const key of ["characters", "stickers", "folders"] as const) {
       if (!Array.isArray(emoji[key])) continue;
       emoji[key] = emoji[key]
         .map((item: unknown) => String(item ?? "").trim())

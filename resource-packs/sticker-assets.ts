@@ -15,11 +15,22 @@ interface StickerCharacter {
   name: string;
 }
 
+interface StickerMetadata {
+  category?: string;
+  emotions?: string[];
+  description?: string;
+  overlayText?: string;
+  tags?: string[];
+  scenes?: string[];
+  label?: string;
+}
+
 interface StickerEntry {
   id: string;
   character: string;
   label: string;
   file: string;
+  metadata?: StickerMetadata;
 }
 
 interface StickerPackData {
@@ -41,6 +52,60 @@ function readJsonFile(file: string): unknown {
   } catch {
     return null;
   }
+}
+
+function readStringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return items.length > 0 ? Array.from(new Set(items)) : undefined;
+}
+
+function parseStickerMetadata(raw: unknown): StickerMetadata | undefined {
+  if (!isRecord(raw)) return undefined;
+  const metadata: StickerMetadata = {};
+  const category = readString(raw.category).trim();
+  const description = readString(raw.description).trim();
+  const overlayText = readString(raw.overlay_text).trim();
+  const label = readString(raw.label).trim();
+  const emotions = readStringList(raw.emotions);
+  const tags = readStringList(raw.tags);
+  const scenes = readStringList(raw.scenes);
+  if (category) metadata.category = category;
+  if (description) metadata.description = description;
+  if (overlayText) metadata.overlayText = overlayText;
+  if (label) metadata.label = label;
+  if (emotions) metadata.emotions = emotions;
+  if (tags) metadata.tags = tags;
+  if (scenes) metadata.scenes = scenes;
+  return Object.keys(metadata).length > 0 ? metadata : undefined;
+}
+
+function metadataToJson(metadata: StickerMetadata): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  if (metadata.category) data.category = metadata.category;
+  if (metadata.emotions?.length) data.emotions = metadata.emotions;
+  if (metadata.description) data.description = metadata.description;
+  if (metadata.overlayText) data.overlay_text = metadata.overlayText;
+  if (metadata.tags?.length) data.tags = metadata.tags;
+  if (metadata.scenes?.length) data.scenes = metadata.scenes;
+  if (metadata.label) data.label = metadata.label;
+  return data;
+}
+
+function readStickerMetadata(
+  packDir: string,
+  imageFile: string,
+  metadataFile: unknown,
+): StickerMetadata | undefined {
+  const explicit = readString(metadataFile).trim();
+  const metadataPath = explicit
+    ? resolvePackFile(packDir, explicit)
+    : resolvePackFile(packDir, imageFile.replace(/\.[^./\\]+$/, ".json"));
+  if (!metadataPath) return undefined;
+  return parseStickerMetadata(readJsonFile(metadataPath));
 }
 
 function resolvePackFile(packDir: string, rel: unknown): string | null {
@@ -102,11 +167,21 @@ function parsePackData(packDir: string): StickerPackData {
       if (!isRecord(item)) continue;
       const file = readString(item.file).trim();
       if (!file) continue;
+      const metadata = readStickerMetadata(packDir, file, item.metadata);
+      const fallbackLabel = path.basename(
+        file,
+        path.extname(file),
+      );
       stickers.push({
         id: readString(item.id).trim(),
         character: readString(item.character).trim(),
-        label: readString(item.label).trim(),
+        label:
+          readString(item.label).trim() ||
+          metadata?.description ||
+          metadata?.label ||
+          fallbackLabel,
         file,
+        ...(metadata ? { metadata } : {}),
       });
     }
   }
@@ -125,6 +200,113 @@ export function stickerPackFolderName(
   return `pack-${packId}-${hash}`;
 }
 
+interface SelectionScanEntry {
+  id: string;
+  character: string;
+  selectionKey: string;
+}
+
+function scanSelectionEntries(): SelectionScanEntry[] {
+  if (!fs.existsSync(MEME_ROOT)) return [];
+  const entries: SelectionScanEntry[] = [];
+  const walk = (dir: string) => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (item.name.startsWith(".") || item.isSymbolicLink()) continue;
+      const fullPath = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        walk(fullPath);
+        continue;
+      }
+      if (!item.isFile()) continue;
+      if (!IMAGE_EXTENSIONS.has(path.extname(item.name).toLowerCase())) {
+        continue;
+      }
+      const id = path.relative(MEME_ROOT, fullPath).split(path.sep).join("/");
+      const folderPath = path.posix.dirname(id);
+      const folder = folderPath === "." ? "" : folderPath;
+      const packFolder = folder.split("/").pop() ?? "";
+      entries.push({
+        id,
+        character: id.split("/")[0] ?? "",
+        selectionKey: packFolder.startsWith("pack-") ? packFolder : folder,
+      });
+    }
+  };
+  walk(MEME_ROOT);
+  return entries;
+}
+
+function selectionKeys(entries: SelectionScanEntry[]): string[] {
+  return Array.from(new Set(entries.map((entry) => entry.selectionKey))).sort();
+}
+
+function normalizeLegacyStickerId(value: string): string {
+  return value
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+    .replace(/^(?:data\/chat\/)?meme\//i, "");
+}
+
+function legacySelectionKeys(
+  characters: string[],
+  stickers: string[],
+  entries: SelectionScanEntry[],
+): string[] {
+  const characterSet = new Set(
+    characters.map((character) => character.toLowerCase()),
+  );
+  const stickerSet = new Set(stickers.map(normalizeLegacyStickerId));
+  const selected = entries.filter((entry) => {
+    if (
+      characters.length > 0 &&
+      !characterSet.has(entry.character.toLowerCase())
+    ) {
+      return false;
+    }
+    if (stickers.length > 0 && !stickerSet.has(entry.id)) return false;
+    return true;
+  });
+  return selectionKeys(selected);
+}
+
+function hasPackFolder(packFolder: string): boolean {
+  if (!fs.existsSync(MEME_ROOT)) return false;
+  for (const item of fs.readdirSync(MEME_ROOT, { withFileTypes: true })) {
+    if (!item.isDirectory()) continue;
+    if (fs.existsSync(path.join(MEME_ROOT, item.name, packFolder))) return true;
+  }
+  return false;
+}
+
+function readSelectionList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return Array.from(
+    new Set(
+      value
+        .map((item) => String(item).trim())
+        .filter((item) => item.length > 0),
+    ),
+  );
+}
+
+function readEmojiSelection(emoji: Record<string, unknown> | null): {
+  folders: string[];
+  characters: string[];
+  stickers: string[];
+} {
+  return {
+    folders: readSelectionList(emoji?.folders),
+    characters: readSelectionList(emoji?.characters),
+    stickers: readSelectionList(emoji?.stickers),
+  };
+}
+
+function sameStringList(left: string[], right: string[]): boolean {
+  if (left.length !== right.length) return false;
+  const set = new Set(right);
+  return left.every((item) => set.has(item));
+}
+
 function removePackFolders(packFolder: string): void {
   if (!fs.existsSync(MEME_ROOT)) return;
   for (const entry of fs.readdirSync(MEME_ROOT, { withFileTypes: true })) {
@@ -141,15 +323,10 @@ function removePackFolders(packFolder: string): void {
   }
 }
 
-interface AppliedStickerPack {
-  characters: string[];
-  stickerIds: string[];
-}
-
 async function writeStickerFiles(
   entry: InstalledPackEntry,
   packFolder: string,
-): Promise<AppliedStickerPack> {
+): Promise<void> {
   const packDir = entry.dir;
   const data = parsePackData(packDir);
   const characters = new Map<string, string>();
@@ -162,8 +339,6 @@ async function writeStickerFiles(
 
   removePackFolders(packFolder);
 
-  const appliedCharacters = new Set<string>();
-  const stickerIds: string[] = [];
   for (const sticker of data.stickers) {
     const characterFolder = characters.get(sticker.character);
     if (!characterFolder) continue;
@@ -174,7 +349,6 @@ async function writeStickerFiles(
 
     const targetDir = path.join(MEME_ROOT, characterFolder, packFolder);
     await fsPromises.mkdir(targetDir, { recursive: true });
-    appliedCharacters.add(characterFolder);
 
     const base = sanitizeSegment(
       sticker.label || sticker.id || path.basename(sticker.file, ext),
@@ -186,56 +360,75 @@ async function writeStickerFiles(
       fileName = `${base}-${suffix}${ext}`;
       suffix += 1;
     }
-    await fsPromises.copyFile(sourceFile, path.join(targetDir, fileName));
-    stickerIds.push(`${characterFolder}/${packFolder}/${fileName}`);
+    const targetPath = path.join(targetDir, fileName);
+    await fsPromises.copyFile(sourceFile, targetPath);
+    if (sticker.metadata) {
+      const metadataName = `${path.basename(fileName, ext)}.json`;
+      await fsPromises.writeFile(
+        path.join(targetDir, metadataName),
+        JSON.stringify(metadataToJson(sticker.metadata), null, 2),
+      );
+    }
   }
-
-  return {
-    characters: [...appliedCharacters].sort((a, b) => a.localeCompare(b)),
-    stickerIds,
-  };
 }
 
-async function updateEmojiSelection(
-  characters: string[],
-  stickerIds: string[],
-): Promise<void> {
+async function updateEmojiSelection(input: {
+  packFolder: string;
+  isUpdate: boolean;
+  legacyEnabledKeys?: string[];
+  allKeys: string[];
+}): Promise<void> {
   const personalization = getChatConfig("personalization.json") || {};
-  const emoji = isRecord(personalization.emoji)
-    ? personalization.emoji
-    : null;
+  const emoji = isRecord(personalization.emoji) ? personalization.emoji : null;
   if (!emoji) return;
+  const selection = readEmojiSelection(emoji);
+  const mode =
+    selection.folders.length > 0
+      ? "folders"
+      : selection.characters.length > 0 || selection.stickers.length > 0
+        ? "legacy"
+        : "all";
+  if (mode === "all") return;
 
-  const nextCharacters = Array.isArray(emoji.characters)
-    ? [...emoji.characters]
-    : [];
-  const nextStickers = Array.isArray(emoji.stickers)
-    ? [...emoji.stickers]
-    : [];
-  let changed = false;
+  let nextFolders: string[];
+  let clearLegacy = false;
+  if (mode === "folders") {
+    nextFolders = [...selection.folders];
+    if (!input.isUpdate && !nextFolders.includes(input.packFolder)) {
+      nextFolders.push(input.packFolder);
+    }
+    clearLegacy =
+      selection.characters.length > 0 || selection.stickers.length > 0;
+  } else {
+    if (!input.legacyEnabledKeys) return;
+    if (input.isUpdate && input.legacyEnabledKeys.length === 0) return;
+    const enabled = new Set(input.legacyEnabledKeys);
+    if (!input.isUpdate) enabled.add(input.packFolder);
+    nextFolders = Array.from(enabled).sort();
+    clearLegacy = true;
+  }
 
-  if (nextCharacters.length > 0) {
-    for (const character of characters) {
-      if (nextCharacters.includes(character)) continue;
-      nextCharacters.push(character);
-      changed = true;
+  if (input.allKeys.length > 0) {
+    const existing = new Set(input.allKeys);
+    nextFolders = nextFolders.filter((key) => existing.has(key));
+    if (input.allKeys.every((key) => nextFolders.includes(key))) {
+      nextFolders = [];
     }
   }
-  if (nextStickers.length > 0) {
-    for (const stickerId of stickerIds) {
-      if (nextStickers.includes(stickerId)) continue;
-      nextStickers.push(stickerId);
-      changed = true;
-    }
+
+  if (
+    !clearLegacy &&
+    sameStringList(nextFolders, selection.folders)
+  ) {
+    return;
   }
-  if (!changed) return;
 
   updateChatConfig("personalization.json", {
     ...personalization,
     emoji: {
       ...emoji,
-      characters: nextCharacters,
-      stickers: nextStickers,
+      folders: nextFolders,
+      ...(clearLegacy ? { characters: [], stickers: [] } : {}),
     },
   });
 }
@@ -248,9 +441,35 @@ export async function applyStickerPack(
     entry.meta.sourceId,
     entry.meta.id,
   );
-  const applied = await writeStickerFiles(entry, packFolder);
+  let legacyEnabledKeys: string[] | undefined;
+  let isUpdate = false;
   if (options.updateSelection) {
-    await updateEmojiSelection(applied.characters, applied.stickerIds);
+    const personalization = getChatConfig("personalization.json") || {};
+    const emoji = isRecord(personalization.emoji)
+      ? personalization.emoji
+      : null;
+    const selection = readEmojiSelection(emoji);
+    const legacyActive =
+      selection.folders.length === 0 &&
+      (selection.characters.length > 0 || selection.stickers.length > 0);
+    legacyEnabledKeys = legacyActive
+      ? legacySelectionKeys(
+          selection.characters,
+          selection.stickers,
+          scanSelectionEntries(),
+        )
+      : undefined;
+    isUpdate = hasPackFolder(packFolder);
+  }
+
+  await writeStickerFiles(entry, packFolder);
+  if (options.updateSelection) {
+    await updateEmojiSelection({
+      packFolder,
+      isUpdate,
+      legacyEnabledKeys,
+      allKeys: selectionKeys(scanSelectionEntries()),
+    });
   }
 }
 

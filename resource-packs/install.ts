@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import path from "node:path";
+import { logger } from "mioku";
 import { readPackArchive } from "./archive";
 import { downloadPackArchive } from "./catalog";
 import { withPackEffects } from "./effects";
@@ -21,6 +22,19 @@ import type {
 } from "./types";
 
 export { listInstalledPacks } from "./installed";
+
+async function removePackDirectory(dir: string): Promise<void> {
+  await fsPromises.rm(dir, { recursive: true, force: true });
+  let current = path.dirname(dir);
+  while (current.startsWith(`${PACKS_ROOT}${path.sep}`)) {
+    try {
+      await fsPromises.rmdir(current);
+    } catch {
+      break;
+    }
+    current = path.dirname(current);
+  }
+}
 
 async function applyPersonaSelection(
   sourceId: string,
@@ -47,6 +61,11 @@ export async function installPack(
     throw new PackError("目标目录已存在且不是完整的资源包", 409);
   }
 
+  const previousVersions = await findRemainingPackVersions(
+    source.id,
+    pack.kind,
+    pack.id,
+  );
   const buffer = await downloadPackArchive(source, pack);
   const files = readPackArchive(buffer, pack);
   const parent = path.dirname(dest);
@@ -93,9 +112,29 @@ export async function installPack(
         if (pack.kind === "persona") {
           await syncPersonaThemePacks().catch(() => {});
         } else {
-          await removeStickerPack(source.id, pack.id).catch(() => {});
+          const remaining = await findRemainingPackVersions(
+            source.id,
+            "sticker",
+            pack.id,
+          ).catch(() => []);
+          if (remaining.length > 0) {
+            await applyStickerPack(remaining[0], {
+              updateSelection: false,
+            }).catch(() => {});
+          } else {
+            await removeStickerPack(source.id, pack.id).catch(() => {});
+          }
         }
         throw error;
+      }
+
+      for (const old of previousVersions) {
+        if (path.resolve(old.dir) === path.resolve(dest)) continue;
+        try {
+          await removePackDirectory(old.dir);
+        } catch (error) {
+          logger.warn(`清理旧资源包版本失败 ${old.dir}: ${error}`);
+        }
       }
     });
     return { pack: meta, alreadyInstalled: false };
@@ -116,17 +155,7 @@ export async function removeInstalledPack(
   if (!meta) return false;
 
   await withPackEffects(async () => {
-    await fsPromises.rm(dest, { recursive: true, force: true });
-
-    let current = path.dirname(dest);
-    while (current.startsWith(`${PACKS_ROOT}${path.sep}`)) {
-      try {
-        await fsPromises.rmdir(current);
-      } catch {
-        break;
-      }
-      current = path.dirname(current);
-    }
+    await removePackDirectory(dest);
 
     if (kind === "persona") {
       await syncPersonaThemePacks();
