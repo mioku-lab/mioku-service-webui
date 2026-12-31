@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { logger } from "mioku";
+import { getPluginRuntimeState, logger } from "mioku";
 import { getChatConfig, updateChatConfig } from "../system";
 import { listStickerCatalog } from "../database";
 import {
@@ -18,6 +18,32 @@ const protocols = new Set<AIProtocol>([
   "gemini",
 ]);
 const roles = new Set<AIModelRole>(["main", "working", "vision"]);
+const MAX_MEMORY_IMPORT_CHARS = 64 * 1024 * 1024;
+
+interface ChatMemoryTransferApi {
+  exportMemories(format?: "mioku" | "astrbot"): unknown;
+  importMemories(input: { content: string; groupId?: string }): Promise<{
+    added: number;
+    skipped: number;
+    invalid: number;
+    missingGroup: number;
+    profiles: number;
+  }>;
+}
+
+function getChatMemoryApi(): ChatMemoryTransferApi | undefined {
+  const state = getPluginRuntimeState<{ memory?: ChatMemoryTransferApi }>(
+    "chat",
+  );
+  return state?.memory;
+}
+
+function memoryExportFilename(format: "mioku" | "astrbot"): string {
+  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+  return format === "astrbot"
+    ? `astrbot-memory-${stamp}.json`
+    : `mioku-memory-${stamp}.json`;
+}
 
 function getAIApi() {
   return aiService?.api as any;
@@ -219,6 +245,55 @@ export function createAIRoutes() {
       retentionMonths: body?.retentionMonths,
     });
     return c.json({ ok: true, data: updateChatConfig("memory.json", body) });
+  });
+
+  app.get("/memory/export", (c) => {
+    const api = getChatMemoryApi();
+    if (!api?.exportMemories) {
+      return c.json({ ok: false, error: "CHAT_MEMORY_UNAVAILABLE" }, 503);
+    }
+    const raw = c.req.query("format");
+    const format: "mioku" | "astrbot" =
+      raw === "astrbot" || raw === "mnemosyne" ? "astrbot" : "mioku";
+    logger.info(`[webui-action] ai.memory.export`, { format });
+    return c.json({
+      ok: true,
+      data: api.exportMemories(format),
+      filename: memoryExportFilename(format),
+    });
+  });
+
+  app.post("/memory/import", async (c) => {
+    const api = getChatMemoryApi();
+    if (!api?.importMemories) {
+      return c.json({ ok: false, error: "CHAT_MEMORY_UNAVAILABLE" }, 503);
+    }
+    const body = (await c.req.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    const content = typeof body?.content === "string" ? body.content : "";
+    if (!content.trim()) {
+      return c.json({ ok: false, error: "MEMORY_CONTENT_REQUIRED" }, 400);
+    }
+    if (content.length > MAX_MEMORY_IMPORT_CHARS) {
+      return c.json({ ok: false, error: "MEMORY_IMPORT_TOO_LARGE" }, 413);
+    }
+    const groupId =
+      typeof body?.groupId === "string" ? body.groupId.trim() : "";
+    try {
+      const result = await api.importMemories({
+        content,
+        ...(groupId ? { groupId } : {}),
+      });
+      logger.info(`[webui-action] ai.memory.import`, result);
+      return c.json({ ok: true, data: result });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "MEMORY_IMPORT_FAILED";
+      logger.error(`[webui-action] ai.memory.import failed: ${message}`);
+      return c.json({ ok: false, error: message }, 400);
+    }
   });
 
   app.get("/settings", (c) =>
